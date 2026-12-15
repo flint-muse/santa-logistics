@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>圣诞老人物流调度台 · Merry Shipmas</title>
-<meta name="description" content="输入城市和愿望清单，AI 为圣诞老人排今晚的配送路线、配礼物、写调度点评。">
+<meta name="description" content="输入城市和愿望清单，一键排出圣诞老人今晚的配送路线：每站配礼物、写理由，附调度员毒舌点评和可分享海报。">
 <style>
 /* ================= 美术风格：经典圣诞夜空（深绿 / 红 / 金） =================
 全部配色集中在:root 变量里，改这几行即可整页换装。 */
@@ -95,7 +95,7 @@ button:disabled{opacity:.55;cursor:wait}
 .modebar.demo .pill{background:var(--gold);color:#2a1c00}
 .modebar.ai .pill{background:var(--green);color:#06280f}
 
-/* AI 设置区 */
+/* 设置区 */
 details.ai{margin-top:14px;border:1px dashed var(--line);border-radius:12px;padding:12px 13px;background:rgba(8,23,14,.5)}
 details.ai summary{cursor:pointer;font-size:13.5px;color:var(--gold-soft);font-weight:700;list-style:none}
 details.ai summary::-webkit-details-marker{display:none}
@@ -153,7 +153,7 @@ footer .gold{color:var(--gold)}
 <header>
 <span class="badge">MERRY SHIPMAS · 参赛作品</span>
 <h1>🎅 圣诞老人<span class="gold">物流</span><span class="red">调度台</span></h1>
-<p>输入城市和愿望清单，一键排出今晚的配送路线——AI 给每位收礼人配礼物、写理由，再附上调度员的毒舌点评。</p>
+<p>输入城市和愿望清单，一键排出今晚的配送路线——给每位收礼人配礼物、写理由，再附上调度员的毒舌点评。</p>
 </header>
 
 <main>
@@ -185,22 +185,8 @@ footer .gold{color:var(--gold)}
 <button class="ghost" id="randomCity">随机一座城市</button>
 </div>
 
-<details class="ai" id="aiBox">
-<summary>AI 模型设置（可选）</summary>
-<div class="body">
-<label for="baseUrl">接口地址（OpenAI 兼容）</label>
-<input id="baseUrl" value="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
-<label for="model">模型名</label>
-<input id="model" value="gpt-4o-mini" autocomplete="off" spellcheck="false">
-<label for="apiKey">API Key（自带钥匙）</label>
-<input id="apiKey" type="password" placeholder="sk-…（留空则使用演示模式）" autocomplete="off" spellcheck="false">
-<button class="ghost" id="testBtn">测试连接</button>
-<div class="statusline" id="aiStatus"></div>
-<p class="keynote">Key 只保存在你这台设备的浏览器本地存储里，不会上传到本页作者的任何服务器；请求由你的浏览器直接发往上面填写的接口地址。不填 Key 也能玩：本地规则引擎会生成同一份计划（演示模式）。</p>
-</div>
-</details>
 
-<p class="hint">玩法：路线由本地最近邻算法排序（同名单同路线，可复现）；填了 Key 后，礼物匹配理由、毒舌点评和路线总评改由模型生成，失败会自动退回演示模式并说明原因。</p>
+<p class="hint">玩法：路线由本地最近邻算法排序（同名单同路线，可复现）；礼物匹配、理由、毒舌点评和路线总评由本地规则引擎生成，不需要任何钥匙。</p>
 </section>
 
 <section class="card" aria-label="配送计划">
@@ -214,78 +200,81 @@ footer .gold{color:var(--gold)}
 
 <footer>
 <span class="gold">Merry Shipmas</span> 参赛作品 · 圣诞老人物流调度台<br>
-路线与坐标为本地算法生成的示意结果；礼物与点评在 AI 模式下由你所选模型生成
+路线与坐标为本地算法生成的示意结果；礼物与点评由本地规则引擎生成
 </footer>
 
 <script>
 "use strict";
 /* =====================================================================
-圣诞老人物流调度台 —— 正式版
+圣诞老人物流调度台 —— 正式版（无 AI 版）
 结构：
-1) PROMPTS 模型提示词常量区（赛题公布后优先改这里）
-2) 本地引擎 演示模式：可复现的路线/礼物/点评生成（无 Key 兜底）
-3) 模型层 OpenAI 兼容 fetch 调用（BYOK），失败自动退回演示模式
-4) 渲染层 SVG 路线图 + 雪橇动画 + 站点卡片 + 海报导出
+1) 本地引擎：可复现的路线/礼物/点评生成
+2) 渲染层 SVG 路线图 + 雪橇动画 + 站点卡片 + 海报导出
 ===================================================================== */
 
-/* ================= 1) PROMPTS：提示词常量区 =================
-赛题/评审标准出来后，调整 system 里的角色与
-输出要求、user 模板里的字段即可，调用层不用动。
-输出约定：模型只回 JSON：
-{ "verdict": "路线总评", "stops": [ {"gift":"…","why":"…","roast":"…"}]}
-stops 顺序必须与输入名单顺序一致，数量一致。 */
-const PROMPTS = {
-system: [
-"你是圣诞老人物流调度台的首席调度员，负责给今晚的配送名单配礼物、写点评。",
-"风格：温暖、机灵、带一点毒舌但不刻薄；每句点评控制在一到两句话。",
-"规则：礼物必须贴合收礼人的愿望，写清为什么配这个礼物；不许推荐危险、违法或不适合未成年人的物品；愿望不切实际时用幽默的替代礼物化解。",
-"只输出 JSON，不要输出任何解释文字或代码块标记。"
-].join("\n"),
-userTemplate: function (ctx) {
-return [
-"配送城市：" + ctx.city,
-"雪橇配置：" + ctx.sleighName + "（巡航 " + ctx.speed + " km/h）",
-"全程约 " + ctx.totalKm + " km，预计 " + ctx.returnEta + " 返回北极分仓。",
-"今晚的配送名单（按送达顺序）：",
-ctx.stops.map(function (s, i) {
-return (i + 1) + ". " + s.name + "（" + s.district + "，预计 " + s.eta + " 送达）愿望：" + (s.wish || "（没写具体愿望）");
-}).join("\n"),
-"",
-"请为每位收礼人给出 gift（礼物名）、why（一句匹配理由）、roast（一句调度员毒舌点评），并给出 verdict（两三句的今晚路线总评）。",
-'输出 JSON：{"verdict":"…","stops":[{"gift":"…","why":"…","roast":"…"}]}，stops 数量与名单一致、顺序一致。'
-].join("\n");
-}
-};
-
-/* ================= 2) 本地引擎（演示模式） =================
-与原型同一套逻辑：同输入同结果，方便演示复现。
-模型模式下仍用它算路线/坐标/时间，模型只负责文案层。 */
+/* ================= 1) 本地引擎 =================
+同输入同结果，可复现；路线/坐标/时间/礼物/点评全部本地生成。 */
 function hashSeed(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 function rng(seed){let s=seed||1;return function(){s=Math.imul(s^s>>>15,s|1);s^=s+Math.imul(s^s>>>7,s|61);return((s^s>>>14)>>>0)/4294967296}}
 
-const DISTRICTS=["西湖区","拱墅区","上城区","滨江区","萧山区","余杭区","临平区","钱塘区","富阳区","临安区"];
+const DISTRICTS_HZ=["西湖区","拱墅区","上城区","滨江区","萧山区","余杭区","临平区","钱塘区","富阳区","临安区"];
+const ZONES_ZH=["市中心","城东","城西","城南","城北","老城区","新城区","河畔区","近郊","大学城"];
+const ZONES_EN=["Downtown","East Side","West Side","South End","North End","Old Town","New District","Riverside","Suburbs","University Area"];
+function wishLang(wish){
+const s=String(wish||"");
+const latin=(s.match(/[a-zA-Z]/g)||[]).length;
+const cjk=(s.match(/[一-鿿]/g)||[]).length;
+return latin>cjk?"en":"zh";
+}
+function zonesFor(city,lang){
+if(/杭州|hangzhou/i.test(String(city||"")))return DISTRICTS_HZ;
+return lang==="en"?ZONES_EN:ZONES_ZH;
+}
 const GIFT_RULES=[
-{k:["机器人","作业","自动"],gift:"全自动作业机器人（附家长防沉迷模式）",why:"愿望直达痛点，机器人代写作业，家长防沉迷模式负责善后。",roast:"作业可以代写，考试可不行，这位小朋友的算盘打得我在北极都听见了。"},
-{k:["鞋","跑","发光"],gift:"夜光竞速跑鞋 · 夜跑显眼包版",why:"会发光又能跑，夜跑安全感和存在感一次拉满。",roast:"穿上它夜跑，全小区都知道你又在卷步数了。"},
-{k:["开会","会议","上班"],gift:"全年会议豁免卡（仅限圣诞老人体系内有效）",why:"打工人的终极愿望，豁免卡先在圣诞体系里生效。",roast:"愿望很真实，可惜老板不在我的配送名单里。"},
-{k:["猫","狗","宠物"],gift:"会说人话的猫 · 傲娇款",why:"想要会说话的伙伴，这只猫话痨程度刚刚好。",roast:"它学会的第一句话大概率是「罐头呢」，做好心理准备。"},
-{k:["头发","秃"],gift:"浓密秀发礼盒（植发体验券一张）",why:"发量焦虑要对症下药，礼盒加体验券双保险。",roast:"这单我加急了，圣诞老人对发量问题感同身受。"},
-{k:["时光机","恐龙","穿越"],gift:"时光机体验券 · 侏罗纪一日游",why:"想看恐龙就去看，体验券含往返和讲解。",roast:"友情提示：恐龙不吃素的，带好保险。"},
-{k:["钱","富","彩票"],gift:"幸运刮刮乐大礼包",why:"暴富的愿望先用刮刮乐对冲一下，仪式感拉满。",roast:"暴富梦可以做，刮完记得回来上班。"},
-{k:["游戏","主机","电脑"],gift:"次世代游戏主机 · 限定配色",why:"游戏愿望就该用限定配色回应，快乐翻倍。",roast:"家长已在烟囱口埋伏，建议从阳台进。"}
+{k:["机器人","作业","自动","robot","homework"],gift:"全自动作业机器人（附家长防沉迷模式）",why:"愿望直达痛点，机器人代写作业，家长防沉迷模式负责善后。",roast:"作业可以代写，考试可不行，这位小朋友的算盘打得我在北极都听见了。",giftEn:"Auto-Homework Robot (parental anti-addiction mode included)",whyEn:"Straight to the pain point: the robot writes, the parental mode handles the aftermath.",roastEn:"Homework can be outsourced, exams cannot. I can hear this kid's abacus all the way from the North Pole."},
+{k:["鞋","跑","发光","shoe","run","running","sneaker"],gift:"夜光竞速跑鞋 · 夜跑显眼包版",why:"会发光又能跑，夜跑安全感和存在感一次拉满。",roast:"穿上它夜跑，全小区都知道你又在卷步数了。",giftEn:"Glow Racing Shoes · Night-Run Edition",whyEn:"They glow and they fly: safety and presence in one pair.",roastEn:"Wear these on a night run and the whole block will know you are chasing steps again."},
+{k:["开会","会议","上班","meeting","work","boss","job"],gift:"全年会议豁免卡（仅限圣诞老人体系内有效）",why:"打工人的终极愿望，豁免卡先在圣诞体系里生效。",roast:"愿望很真实，可惜老板不在我的配送名单里。",giftEn:"One-Year Meeting Exemption Card (valid within Santa's system)",whyEn:"The ultimate worker wish; the exemption takes effect in Santa's system first.",roastEn:"A very honest wish. Sadly, your boss is not on my delivery list."},
+{k:["猫","狗","宠物","cat","dog","pet","puppy","kitten"],gift:"会说人话的猫 · 傲娇款",why:"想要会说话的伙伴，这只猫话痨程度刚刚好。",roast:"它学会的第一句话大概率是「罐头呢」，做好心理准备。",giftEn:"Talking Cat · Aloof Edition",whyEn:"You wanted a companion who talks back; this cat chats exactly the right amount.",roastEn:"Its first sentence will probably be 'where is the canned food'. Be ready."},
+{k:["头发","秃","hair","bald"],gift:"浓密秀发礼盒（植发体验券一张）",why:"发量焦虑要对症下药，礼盒加体验券双保险。",roast:"这单我加急了，圣诞老人对发量问题感同身受。",giftEn:"Thick-Hair Gift Box (one hair-restoration voucher)",whyEn:"Hair anxiety deserves targeted treatment: gift box plus voucher, double cover.",roastEn:"I rushed this order. Santa relates to hair problems personally."},
+{k:["时光机","恐龙","穿越","dinosaur","time machine","time travel"],gift:"时光机体验券 · 侏罗纪一日游",why:"想看恐龙就去看，体验券含往返和讲解。",roast:"友情提示：恐龙不吃素的，带好保险。",giftEn:"Time-Machine Pass · Jurassic Day Trip",whyEn:"You want dinosaurs, you get dinosaurs: round trip and guide included.",roastEn:"Friendly reminder: not all dinosaurs are vegetarian. Bring insurance."},
+{k:["钱","富","彩票","money","rich","lottery","million"],gift:"幸运刮刮乐大礼包",why:"暴富的愿望先用刮刮乐对冲一下，仪式感拉满。",roast:"暴富梦可以做，刮完记得回来上班。",giftEn:"Lucky Scratch-Card Mega Pack",whyEn:"Hedge the get-rich wish with scratch cards: maximum ceremony, minimum risk.",roastEn:"Dream big, but after scratching, remember to show up at work."},
+{k:["游戏","主机","电脑","game","gaming","console","pc","computer","switch","playstation","xbox"],gift:"次世代游戏主机 · 限定配色",why:"游戏愿望就该用限定配色回应，快乐翻倍。",roast:"家长已在烟囱口埋伏，建议从阳台进。",giftEn:"Next-Gen Game Console · Limited Colour",whyEn:"A gaming wish deserves a limited colourway: double the joy.",roastEn:"Parents are lying in wait by the chimney. Balcony entry advised."},
+{k:["书","阅读","小说","book","read","novel","story"],gift:"午夜书店全年畅读卡",why:"爱看书的人最缺的不是书，是没人打扰的阅读时间，畅读卡管够。",roast:"卡里附赠一句提醒：熬夜看书可以，熬夜赶 deadline 不行。",giftEn:"Midnight Bookshop All-Year Reading Pass",whyEn:"Readers never lack books, only uninterrupted time. This pass covers both.",roastEn:"Fine print: staying up to read is fine; staying up for deadlines is not."},
+{k:["音乐","歌","吉他","钢琴","music","song","guitar","piano","sing"],gift:"便携录音棚套装（耳机+麦克风）",why:"想唱就唱，套装把卧室变成小型录音棚。",roast:"邻居的投诉信我先帮你收好了，圣诞老人不背锅。",giftEn:"Pocket Studio Kit (headphones + mic)",whyEn:"Sing whenever: the kit turns a bedroom into a mini studio.",roastEn:"I have pre-collected the neighbours' complaint letters. Santa takes no blame."},
+{k:["旅行","飞机","机票","旅游","travel","trip","flight","holiday","vacation"],gift:"说走就走旅行券（目的地自选）",why:"想去哪就去哪，旅行券把「下次一定」变成「这次就走」。",roast:"行李我不帮收，圣诞老人只负责送到出发口。",giftEn:"Spontaneous Trip Voucher (destination of your choice)",whyEn:"Turns 'someday' into 'this time': pick the place and go.",roastEn:"I do not pack bags. Santa only delivers to the departure gate."},
+{k:["咖啡","蛋糕","吃","美食","coffee","cake","food","chocolate","snack"],gift:"圣诞限定甜品礼盒 + 咖啡豆",why:"吃货的愿望要用双倍甜度回应，礼盒加咖啡豆一甜一醒。",roast:"热量我算过了，今晚路线多跑两站就抵消了（并没有）。",giftEn:"Christmas Dessert Box + Coffee Beans",whyEn:"A foodie's wish gets double sweetness: desserts to indulge, coffee to recover.",roastEn:"I did the calorie maths: two extra stops tonight cancel it out. (They do not.)"},
+{k:["手机","相机","拍照","phone","camera","photo","iphone"],gift:"拍立得相机 · 圣诞限定壳",why:"想记录生活就给即时成像，拍完就能贴在墙上。",roast:"胶片省着点用，圣诞老人不报销重拍。",giftEn:"Instant Camera · Christmas Case Edition",whyEn:"For capturing life as it happens: shoot, print, stick it on the wall.",roastEn:"Go easy on the film. Santa does not reimburse retakes."},
+{k:["睡觉","睡眠","休息","健康","sleep","rest","health","tired"],gift:"云朵睡眠套装（眼罩+助眠香薰）",why:"累了就该好好睡，套装把卧室调成静音模式。",roast:"今晚我轻手轻脚放门口，吵醒你算我输。",giftEn:"Cloud Sleep Kit (eye mask + calming aromatherapy)",whyEn:"Tired people deserve real sleep: the kit puts your bedroom on silent mode.",roastEn:"I will tiptoe to your door tonight. Wake you up and I lose."},
+{k:["考试","学习","成绩","exam","study","grade","school"],gift:"学霸能量包（错题本+专注计时器）",why:"想提分就给工具：错题本查漏补缺，计时器管住走神。",roast:"能量包不附赠临时抱佛脚服务，佛脚今晚也放假。",giftEn:"Study Power Pack (mistake notebook + focus timer)",whyEn:"Want better grades? Tools provided: the notebook finds gaps, the timer guards focus.",roastEn:"Last-minute cramming service not included. Even Buddha's feet are off tonight."},
+{k:["画","艺术","设计","draw","paint","art","design"],gift:"水彩大师套装（48色）",why:"想画画就给足颜色，48色够把圣诞夜画满。",roast:"画坏了别撕，圣诞老人收草稿当纪念。",giftEn:"Watercolour Master Set (48 colours)",whyEn:"Enough colour to paint the whole Christmas night, twice over.",roastEn:"Do not tear up the bad drafts. Santa collects them as souvenirs."},
+{k:["雪","滑雪","冬天","snow","ski","winter","ice"],gift:"滑雪场双人日票",why:"爱冬天就去雪里撒欢，双人票还能带上朋友。",roast:"摔了别怪我，雪橇和滑雪板是两种运动。",giftEn:"Ski Resort Day Pass for Two",whyEn:"Winter lovers belong in the snow, and the second pass brings a friend.",roastEn:"If you fall, do not blame me. Sleighs and skis are different sports."},
+{k:["朋友","约会","喜欢","friend","date","love","crush"],gift:"双人观星野餐券",why:"想和重要的人待在一起，观星野餐把氛围拉满。",roast:"星星我负责点亮，话你自己说，圣诞老人不代聊。",giftEn:"Stargazing Picnic Voucher for Two",whyEn:"Time with someone important, under a sky I will personally switch on.",roastEn:"I light the stars; the talking is yours. Santa does not chat on your behalf."},
+{k:["植物","花","园艺","plant","flower","garden"],gift:"会开花的圣诞树盆栽",why:"喜欢植物就送一棵能陪过冬的，开花算彩蛋。",roast:"浇水别偷懒，它会向我告状的。",giftEn:"Flowering Christmas Tree Plant",whyEn:"A plant that keeps you company all winter, with blossoms as a bonus.",roastEn:"Do not skip watering. It reports back to me."},
+{k:["减肥","健身","运动","gym","fitness","workout","weight"],gift:"智能跳绳 + 运动手环",why:"想动起来就给计数工具，跳绳计数、手环监督，双管齐下。",roast:"手环会把你偷懒的数据同步给我，圣诞老人看着呢。",giftEn:"Smart Jump Rope + Fitness Band",whyEn:"The rope counts, the band supervises: laziness has nowhere to hide.",roastEn:"The band syncs your lazy days straight to me. Santa is watching."}
 ];
 const FALLBACK=[
-{gift:"惊喜盲盒 · 拆开才知道",why:"愿望留了悬念，盲盒正好接住这份期待。",roast:"愿望写得太抽象，调度台只能自由发挥了。"},
-{gift:"温暖围巾 + 手写贺卡",why:"冬天最稳妥的心意，围巾和贺卡从不出错。",roast:"朴素但不会出错，圣诞老人的保底选项。"},
-{gift:"姜饼屋 DIY 套装",why:"自己动手搭一座能吃的房子，节日感拉满。",roast:"吃完记得刷牙，牙医不在今晚的路线上。"},
-{gift:"星空投影灯",why:"把银河搬进卧室，睡前氛围直接封神。",roast:"把银河搬进卧室，电费自理。"}
+{gift:"惊喜盲盒 · 拆开才知道",why:"愿望留了悬念，盲盒正好接住这份期待。",roast:"愿望写得太抽象，调度台只能自由发挥了。",giftEn:"Surprise Blind Box · Open to Reveal",whyEn:"Your wish kept its mystery, so the blind box answers in kind.",roastEn:"That wish was too abstract. Dispatch had to improvise."},
+{gift:"温暖围巾 + 手写贺卡",why:"冬天最稳妥的心意，围巾和贺卡从不出错。",roast:"朴素但不会出错，圣诞老人的保底选项。",giftEn:"Cosy Scarf + Handwritten Card",whyEn:"Winter's safest heartfelt combo: a scarf and a card never miss.",roastEn:"Simple, but foolproof. Santa's guaranteed fallback."},
+{gift:"姜饼屋 DIY 套装",why:"自己动手搭一座能吃的房子，节日感拉满。",roast:"吃完记得刷牙，牙医不在今晚的路线上。",giftEn:"Gingerbread House DIY Kit",whyEn:"Build a house you can eat: peak festive energy.",roastEn:"Brush your teeth after. The dentist is not on tonight's route."},
+{gift:"星空投影灯",why:"把银河搬进卧室，睡前氛围直接封神。",roast:"把银河搬进卧室，电费自理。",giftEn:"Starry-Sky Projector Lamp",whyEn:"Move the galaxy into your bedroom: bedtime atmosphere, perfected.",roastEn:"Galaxy included. Electricity bill not included."}
 ];
 const SLEIGHS={
 standard:{name:"标准八鹿",speed:900,cocoa:1},
 turbo:{name:"涡轮驯鹿",speed:1400,cocoa:1.8},
 eco:{name:"节能单鹿",speed:520,cocoa:0.6}
 };
-const DEMO_VERDICT="今晚这条路线排得四平八稳：先近后远、顺路收尾，驯鹿们表示毫无压力。唯一的风险是每站那 4 分钟饼干时间——调度台已经把贪吃成本算进去了，圣诞老人请自觉。";
+const VERDICTS_ZH=[
+function(c){return "今晚这条路线排得四平八稳："+c.n+" 站先近后远、顺路收尾，全程 "+c.km+" km，预计 "+c.back+" 返回分仓。唯一的风险是每站那 4 分钟饼干时间——调度台已经把贪吃成本算进去了，圣诞老人请自觉。"},
+function(c){return c.n+" 站、"+c.km+" km，驯鹿们看完路线表示毫无压力，还顺手把热可可预算定在了 "+c.cocoa+" L。今晚的关键词是顺路：没有一站需要回头，"+c.back+" 前稳稳收工。"},
+function(c){return "调度台复核完毕：这条路线绕行率极低，"+c.n+" 站一气呵成。提醒圣诞老人："+c.back+" 返回分仓后还有礼物清点，别在最后一站把饼干吃超标。"},
+function(c){return "今晚的配送像一首短歌："+c.n+" 站、"+c.km+" km、"+c.cocoa+" L 热可可。路线已避开所有回头路，剩下的变量只有圣诞老人的自制力。"}
+];
+const VERDICTS_EN=[
+function(c){return "Tonight's route is textbook smooth: "+c.n+" stops, nearest first, "+c.km+" km total, back at the depot by "+c.back+". The only risk is the 4-minute cookie stop at each house — dispatch has already budgeted for Santa's snacking. Self-control advised."},
+function(c){return c.n+" stops and "+c.km+" km, and the reindeer are not even sweating. Hot-cocoa budget locked at "+c.cocoa+" L. Tonight's keyword is 'on the way': not a single backtrack, home by "+c.back+"."},
+function(c){return "Dispatch double-checked this route: near-zero detours across "+c.n+" stops. One reminder for Santa: gift inventory happens after the "+c.back+" return, so do not blow the cookie budget at the last house."},
+function(c){return "Tonight's delivery reads like a short song: "+c.n+" stops, "+c.km+" km, "+c.cocoa+" L of hot cocoa. Every backtrack has been routed away; the only remaining variable is Santa's willpower."}
+];
 
 /* 核心生成：路线/坐标/时间/统计 + 演示文案。
 输入 {city, sleigh, wishes:[{name,wish}]}
@@ -294,14 +283,23 @@ backKm, totalKm, totalMin, cocoa, returnEta, verdict, sleighName, speed} */
 function generatePlan(input){
 const rand=rng(hashSeed(input.city+"|"+input.wishes.map(w=>w.name+w.wish).join("|")));
 const depot={x:50,y:88};
+const enCount=input.wishes.filter(w=>wishLang(w.wish)==="en").length;
+const planLang=enCount>input.wishes.length/2?"en":"zh";
+const zones=zonesFor(input.city,planLang);
 let stops=input.wishes.map(function(w){
 const angle=rand()*Math.PI*2, r=14+rand()*30;
 const x=Math.min(94,Math.max(6,50+Math.cos(angle)*r));
 const y=Math.min(80,Math.max(8,44+Math.sin(angle)*r*0.72));
-const rule=GIFT_RULES.find(g=>g.k.some(k=>w.wish.includes(k)));
+const lang=wishLang(w.wish);
+const wishLower=String(w.wish||"").toLowerCase();
+let rule=null,bestScore=0;
+GIFT_RULES.forEach(function(g){
+const score=g.k.filter(k=>wishLower.includes(k.toLowerCase())).length;
+if(score>bestScore){bestScore=score;rule=g}
+});
 const pick=rule||FALLBACK[Math.floor(rand()*FALLBACK.length)];
-return {name:w.name,wish:w.wish,district:DISTRICTS[Math.floor(rand()*DISTRICTS.length)],
-gift:pick.gift,why:pick.why,roast:pick.roast,x:x,y:y,legKm:0,eta:""};
+return {name:w.name,wish:w.wish,district:zones[Math.floor(rand()*zones.length)],
+gift:lang==="en"?pick.giftEn:pick.gift,why:lang==="en"?pick.whyEn:pick.why,roast:lang==="en"?pick.roastEn:pick.roast,x:x,y:y,legKm:0,eta:""};
 });
 // 最近邻排序：从北极分仓出发，每次去最近的下一站
 const ordered=[];let cur=depot;const pool=stops.slice();
@@ -324,97 +322,23 @@ s.eta=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0");
 totalKm+=backKm;
 const totalMin=Math.round(totalKm/cfg.speed*60+ordered.length*4);
 const t=21*60+totalMin;
-return {depot:depot,stops:ordered,backKm:backKm,totalKm:Math.round(totalKm*10)/10,
-totalMin:totalMin,cocoa:Math.round(totalKm*0.04*cfg.cocoa*10)/10,
-returnEta:String(Math.floor(t/60)%24).padStart(2,"0")+":"+String(t%60).padStart(2,"0"),
-verdict:DEMO_VERDICT,sleighName:cfg.name,speed:cfg.speed};
+const returnEta=String(Math.floor(t/60)%24).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
+const totalKmR=Math.round(totalKm*10)/10;
+const cocoaR=Math.round(totalKm*0.04*cfg.cocoa*10)/10;
+const verdicts=planLang==="en"?VERDICTS_EN:VERDICTS_ZH;
+const verdict=verdicts[Math.floor(rand()*verdicts.length)]({n:ordered.length,km:totalKmR,back:returnEta,cocoa:cocoaR});
+return {depot:depot,stops:ordered,backKm:backKm,totalKm:totalKmR,
+totalMin:totalMin,cocoa:cocoaR,
+returnEta:returnEta,
+verdict:verdict,sleighName:cfg.name,speed:cfg.speed};
 }
 
-/* ================= 3) 模型层（BYOK） ================= */
-const LS_KEYS={base:"santa.baseUrl",model:"santa.model",key:"santa.apiKey"};
-function loadSettings(){
-try{
-const b=localStorage.getItem(LS_KEYS.base), m=localStorage.getItem(LS_KEYS.model), k=localStorage.getItem(LS_KEYS.key);
-if(b)document.getElementById("baseUrl").value=b;
-if(m)document.getElementById("model").value=m;
-if(k)document.getElementById("apiKey").value=k;
-}catch(e){/* 本地存储不可用时静默：页面仍可手动填 */}
-}
-function saveSettings(){
-try{
-localStorage.setItem(LS_KEYS.base,document.getElementById("baseUrl").value.trim());
-localStorage.setItem(LS_KEYS.model,document.getElementById("model").value.trim());
-localStorage.setItem(LS_KEYS.key,document.getElementById("apiKey").value.trim());
-}catch(e){}
-}
-function aiSettings(){
-return {
-baseUrl:(document.getElementById("baseUrl").value.trim()||"https://api.openai.com/v1").replace(/\/+$/,""),
-model:document.getElementById("model").value.trim()||"gpt-4o-mini",
-apiKey:document.getElementById("apiKey").value.trim()
-};
-}
-function setStatus(text,kind){
-const el=document.getElementById("aiStatus");
-el.textContent=text||"";el.className="statusline "+(kind||"");
-}
-async function chatCompletion(settings,messages,timeoutMs){
-const ctrl=new AbortController();
-const timer=setTimeout(()=>ctrl.abort(),timeoutMs||45000);
-try{
-const resp=await fetch(settings.baseUrl+"/chat/completions",{
-method:"POST",
-headers:{"Content-Type":"application/json","Authorization":"Bearer "+settings.apiKey},
-body:JSON.stringify({model:settings.model,messages:messages,temperature:0.8}),
-signal:ctrl.signal
-});
-if(!resp.ok){
-let detail="";
-try{const j=await resp.json();detail=(j.error&&j.error.message)||""}catch(e){}
-throw new Error("接口返回 "+resp.status+(detail?"："+detail:""));
-}
-const data=await resp.json();
-const content=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
-if(!content)throw new Error("接口没有返回内容");
-return content;
-}finally{clearTimeout(timer)}
-}
-function parseModelJson(text){
-const cleaned=String(text).replace(/```json/gi,"").replace(/```/g,"").trim();
-const start=cleaned.indexOf("{"), end=cleaned.lastIndexOf("}");
-if(start<0||end<=start)throw new Error("模型返回的不是 JSON");
-return JSON.parse(cleaned.slice(start,end+1));
-}
-/* 用模型文案覆盖演示文案；任一环节失败都抛错，由调用方退回演示模式 */
-async function enrichWithModel(plan,city,settings){
-const user=PROMPTS.userTemplate({
-city:city,sleighName:plan.sleighName,speed:plan.speed,
-totalKm:plan.totalKm,returnEta:plan.returnEta,stops:plan.stops
-});
-const raw=await chatCompletion(settings,[
-{role:"system",content:PROMPTS.system},
-{role:"user",content:user}
-]);
-const parsed=parseModelJson(raw);
-if(!Array.isArray(parsed.stops)||parsed.stops.length!==plan.stops.length){
-throw new Error("模型返回的站点数量与名单不一致");
-}
-plan.stops.forEach(function(s,i){
-const m=parsed.stops[i]||{};
-if(m.gift)s.gift=String(m.gift);
-if(m.why)s.why=String(m.why);
-if(m.roast)s.roast=String(m.roast);
-});
-if(parsed.verdict)plan.verdict=String(parsed.verdict);
-return plan;
-}
-
-/* ================= 4) 渲染层 ================= */
+/* ================= 2) 渲染层 ================= */
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-let currentPlan=null, currentCity="杭州", currentMode="demo";
+let currentPlan=null, currentCity="杭州";
 
-function render(plan,city,mode,modeNote){
-currentPlan=plan;currentCity=city;currentMode=mode;
+function render(plan,city){
+currentPlan=plan;currentCity=city;
 const pts=[plan.depot].concat(plan.stops).concat([plan.depot]);
 const path=pts.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ");
 let circles=plan.stops.map((s,i)=>
@@ -444,10 +368,8 @@ const list=plan.stops.map((s,i)=>
 +'<div class="eta">预计 '+s.eta+'</div></article>'
 ).join("");
 
-const share=buildShareText(plan,city,mode);
-const modebar = mode==="ai"
-? '<div class="modebar ai"><span class="pill">AI 模式</span><span>礼物、理由、点评与总评由模型「'+esc(aiSettings().model)+'」生成，路线与时间由本地算法排定。</span></div>'
-: '<div class="modebar demo"><span class="pill">演示模式</span><span>'+esc(modeNote||"当前未填 API Key，礼物与点评由本地规则引擎生成（同名单同结果）。在左侧「AI 模型设置」里填入 Key 即可切换为模型生成。")+'</span></div>';
+const share=buildShareText(plan,city);
+const modebar='<div class="modebar demo"><span class="pill">本地引擎</span><span>礼物、理由、点评与总评由本地规则引擎生成，路线与时间由最近邻算法排定（同名单同结果）。</span></div>';
 
 document.getElementById("result").innerHTML=
 modebar
@@ -474,16 +396,16 @@ if(navigator.clipboard){navigator.clipboard.writeText(share).catch(()=>{})}
 this.textContent="已生成（已尝试复制到剪贴板）";
 });
 document.getElementById("posterBtn").addEventListener("click",function(){
-downloadPoster(currentPlan,currentCity,currentMode);
+downloadPoster(currentPlan,currentCity);
 });
 }
 
-function buildShareText(plan,city,mode){
+function buildShareText(plan,city){
 return "🎅 "+city+"今晚配送计划（"+plan.sleighName+"）\n"
 +plan.stops.map((s,i)=>(i+1)+". "+s.eta+" "+s.name+"（"+s.district+"）— "+s.gift).join("\n")
 +"\n全程 "+plan.totalKm+" km，预计 "+plan.returnEta+" 返回北极分仓，消耗热可可 "+plan.cocoa+" 升。"
 +"\n调度台总评："+plan.verdict
-+"\n—— 圣诞老人物流调度台 · Merry Shipmas"+(mode==="ai"?"（AI 生成）":"（演示模式）");
++"\n—— 圣诞老人物流调度台 · Merry Shipmas";
 }
 
 let sleighRaf=0;
@@ -509,7 +431,7 @@ else line+=ch;
 if(line)lines.push(line);
 return lines;
 }
-function drawPoster(plan,city,mode){
+function drawPoster(plan,city){
 const W=1080, pad=64;
 const rowH=118, footH=210;
 const mapY=352, mapH=340;              /* 路线图区域：标题/统计之下 */
@@ -602,12 +524,12 @@ wrapText(ctx,plan.verdict,W-pad*2).slice(0,3).forEach(function(line,i){
 ctx.fillText(line,pad,y+78+i*36);
 });
 ctx.fillStyle="#8fa07f";ctx.font="400 22px 'PingFang SC','Microsoft YaHei',sans-serif";ctx.textAlign="center";
-ctx.fillText("圣诞老人物流调度台 · Merry Shipmas 参赛作品"+(mode==="ai"?" · AI 生成":" · 演示模式"),W/2,H-52);
+ctx.fillText("圣诞老人物流调度台 · Merry Shipmas 参赛作品",W/2,H-52);
 return cv;
 }
-function downloadPoster(plan,city,mode){
+function downloadPoster(plan,city){
 if(!plan)return;
-const cv=drawPoster(plan,city,mode);
+const cv=drawPoster(plan,city);
 const a=document.createElement("a");
 a.download="圣诞配送海报-"+city+".png";
 a.href=cv.toDataURL("image/png");
@@ -622,52 +544,16 @@ return m.length>1?{name:m[0].trim(),wish:m.slice(1).join("：").trim()}:{name:l,
 }).filter(w=>w.name);
 }
 
-async function runPlan(){
-const runBtn=document.getElementById("run");
+function runPlan(){
 const city=document.getElementById("city").value.trim()||"杭州";
 const wishes=parseWishes(document.getElementById("wishes").value);
 if(!wishes.length){alert("先填至少一位收礼人，格式：一行一位，名字：愿望");return}
 if(wishes.length>20){alert("名单太多了，雪橇装不下：请控制在 20 位以内。");return}
-saveSettings();
 const plan=generatePlan({city:city,sleigh:document.getElementById("sleigh").value,wishes:wishes});
-const settings=aiSettings();
-if(settings.apiKey){
-runBtn.disabled=true;runBtn.textContent="🛷 调度员思考中…";
-setStatus("正在调用模型「"+settings.model+"」生成礼物与点评…","busy");
-try{
-await enrichWithModel(plan,city,settings);
-setStatus("模型调用成功，本次为 AI 模式。","ok");
-render(plan,city,"ai");
-}catch(err){
-const msg=(err&&err.name==="AbortError")?"请求超时":(err&&err.message||"未知错误");
-setStatus("模型调用失败（"+msg+"），已自动退回演示模式。","err");
-render(plan,city,"demo","刚才模型调用失败（"+msg+"），已自动退回本地演示模式，计划照常可用。检查左侧 AI 设置里的地址、模型名和 Key 后可重试。");
-}finally{
-runBtn.disabled=false;runBtn.textContent="🛷 生成今晚的配送计划";
-}
-}else{
-render(plan,city,"demo");
-}
+render(plan,city);
 }
 
 document.getElementById("run").addEventListener("click",runPlan);
-document.getElementById("testBtn").addEventListener("click",async function(){
-const settings=aiSettings();
-if(!settings.apiKey){setStatus("还没填 API Key，当前只能用演示模式。","err");return}
-saveSettings();
-setStatus("正在测试连接…","busy");
-try{
-await chatCompletion(settings,[{role:"user",content:"只回复两个字：就绪"}],20000);
-setStatus("连接成功，模型「"+settings.model+"」可用。","ok");
-}catch(err){
-const msg=(err&&err.name==="AbortError")?"请求超时":(err&&err.message||"未知错误");
-setStatus("连接失败："+msg,"err");
-}
-});
-["baseUrl","model","apiKey"].forEach(function(id){
-document.getElementById(id).addEventListener("change",saveSettings);
-});
-
 const DEMOS=[
 "小明：想要一台能自己写作业的机器人\n阿花：想要一双会发光的跑鞋\n老王：想要一整年不用开会\n小红：想要一只会说话的猫\n大刘：想要头发，越多越好\n笑笑：想要一台时光机去看恐龙",
 "阿强：想要中彩票一夜暴富\n小美：想要一台游戏主机\n团团：想要一只会说话的狗\n老李：想要一双跑鞋去跑马拉松\n朵朵：想要一台电脑画画",
@@ -711,8 +597,7 @@ box.appendChild(f);
 }
 })();
 
-/* 打开页面即生成默认计划（无 Key 走演示模式，打开即能玩） */
-loadSettings();
+/* 打开页面即生成默认计划（打开即能玩） */
 runPlan();
 </script>
 </body>
